@@ -1,4 +1,4 @@
-<!DOCTYPE html>
+﻿<!DOCTYPE html>
 <html lang="vi">
 <head>
 <meta charset="UTF-8">
@@ -639,17 +639,18 @@ const MODE_PROMPT = { short:PROMPT_SHORT, full:PROMPT_FULL, guide:PROMPT_GUIDE }
 const PROMPT_GRADE = (scale, hasImg=false, page=false) => `${BASE}
 Nhiệm vụ: CHẤM BÀI của học sinh theo thang điểm ${scale}, công bằng như giáo viên chấm thi (cho điểm từng bước, đúng hướng vẫn có điểm một phần, sai do tính toán trừ ít hơn sai bản chất).
 Trước tiên tự giải bài để có đáp án đúng, sau đó đối chiếu từng bước bài làm.
-Bài làm có thể gồm NHIỀU câu: phải chấm TẤT CẢ các câu học sinh làm (và câu bỏ trống thì 0 điểm), mỗi câu có ít nhất một mục trong "steps" (ghi rõ "Câu N" trong title); "score" là tổng điểm toàn bài; "correct_answer" và "solution" phải có cho TẤT CẢ các câu.
+Bài làm có thể gồm NHIỀU câu: phải chấm TẤT CẢ các câu trên trang (câu bỏ trống tính 0 điểm), mỗi câu 1 mục trong "steps" (ghi rõ "Câu N" trong title); "score" là tổng điểm; "correct_answer" liệt kê gọn đáp án TẤT CẢ các câu (VD: Câu 1: C | Câu 2: A...).
+TỐI ƯU TỐC ĐỘ: Với câu học sinh đã làm ĐÚNG ("ok"), chỉ ghi "comment" thật ngắn (≤ 6 từ, VD: "Chọn đúng C"), để trống "fix", và KHÔNG giải lại dài dòng trong "solution". Phần "solution" CHỈ giải chi tiết từng bước cho các câu học sinh làm SAI, THIẾU hoặc BỎ TRỐNG (nếu đúng hết mọi câu thì ghi ngắn 1 câu xác nhận).
 Trả về DUY NHẤT một JSON hợp lệ theo schema:
 {
  "score": number (điểm đạt được${page ? ' của các câu trên trang này' : ''}, làm tròn 0.25),
  "max": ${page ? 'number (tổng điểm tối đa của các câu có trên trang này)' : scale},
  "verdict": "Nhận xét 1 câu ngắn, VD: Làm tốt, sai ở bước cuối",
- "summary": "Nhận xét tổng quan 2-3 câu (Markdown + LaTeX được)",
- "steps": [ { "title": "Tên bước / ý", "status": "ok" | "partial" | "wrong", "points": "VD 1/2", "comment": "Nhận xét bước này", "fix": "Cách sửa đúng nếu sai, để trống nếu đúng" } ],
- "correct_answer": "Đáp án đúng ngắn gọn",
- "solution": "Lời giải đúng đầy đủ dạng Markdown + LaTeX",
- "tips": "Lời khuyên để cải thiện"${hasImg ? `,
+ "summary": "Nhận xét tổng quan 1-2 câu ngắn gọn (Markdown + LaTeX được)",
+ "steps": [ { "title": "Tên bước / Câu N", "status": "ok" | "partial" | "wrong", "points": "VD 1/1", "comment": "Nhận xét ngắn gọn", "fix": "Cách sửa đúng nếu sai, để trống nếu đúng" } ],
+ "correct_answer": "Đáp án đúng ngắn gọn tất cả các câu",
+ "solution": "Lời giải chuẩn dạng Markdown + LaTeX cho các câu làm sai / bỏ trống",
+ "tips": "1 lời khuyên ngắn để cải thiện"${hasImg ? `,
  "annotations": [ { "image": số thứ tự ảnh (bắt đầu từ 0), "box_2d": [ymin, xmin, ymax, xmax] (toạ độ chuẩn hoá 0-1000 trên ảnh đó), "mark": "ok" | "wrong" | "partial" | "note", "text": "Lời phê ngắn ≤ 8 từ, KHÔNG dùng LaTeX, VD: Sai dấu, Thiếu đơn vị, Đúng", "points": "VD +0,5 hoặc 0 hoặc chuỗi rỗng" } ],
  "stamp_image": số thứ tự ảnh có bài làm để đóng dấu điểm (thường là 0)` : ''}
 }${hasImg ? `
@@ -843,20 +844,30 @@ dlg.addEventListener('close', () => {
 });
 
 /* ---------- Gemini ---------- */
+const noThinkModels = new Set();
 async function callGemini(system, text, images, json=false, model=getModel(), tried=new Set(), spikeRetry=false, rlRetry=0){
   const key = localStorage.gn_key;
   if (!key){ openSettings(); throw new Error('Bạn cần nhập Gemini API key trước (nút ⚙ góc trên).'); }
   const parts = [{text}, ...images.map(im => ({inline_data:{mime_type:im.mime, data:im.data}}))];
+  const genCfg = {};
+  if (json) genCfg.responseMimeType = 'application/json';
+  if (!noThinkModels.has(model)) {
+    genCfg.thinkingConfig = { thinkingBudget: json ? 512 : 1024 };
+  }
   const body = {
     systemInstruction:{parts:[{text:system}]},
     contents:[{role:'user', parts}],
-    ...(json ? {generationConfig:{responseMimeType:'application/json'}} : {})
+    ...(Object.keys(genCfg).length ? {generationConfig: genCfg} : {})
   };
   const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(key)}`,
     {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)});
   const data = await res.json().catch(() => ({}));
   if (!res.ok){
     const msg = data.error?.message || `Lỗi ${res.status}`;
+    if (res.status === 400 && /thinking/i.test(msg) && !noThinkModels.has(model)) {
+      noThinkModels.add(model);
+      return callGemini(system, text, images, json, model, tried, spikeRetry, rlRetry);
+    }
     const nextTried = new Set(tried); nextTried.add(model);
     // Model retired / not found → switch to the model Google suggests (or our default) and retry once
     if (/no longer available|not found|is not supported|deprecated/i.test(msg)){
@@ -1015,7 +1026,7 @@ async function run(){
       const mode = state.mode, sys = MODE_PROMPT[mode] || PROMPT_SHORT;
       const parts = new Array(n).fill(null);
       renderSolveMulti(parts, mode);
-      await pool(n, 2, async i => {
+      await pool(n, 6, async i => {
         const c = ctx + `\n\n(Đây là ảnh ${i+1}/${n}. Giải ĐẦY ĐỦ TẤT CẢ các câu có trong ảnh này.)`;
         try { parts[i] = { md: await callGemini(sys, c, [imgs[i]]) }; }
         catch(e){ parts[i] = { err: e.message }; }
@@ -1031,7 +1042,7 @@ async function run(){
       const scale = +$('#g-scale').value;
       const results = new Array(n).fill(null);
       renderGradeMulti(results, scale);
-      await pool(n, 2, async i => {
+      await pool(n, 6, async i => {
         const c = ctx + `\n\n(Đây là trang ${i+1}/${n} của CÙNG MỘT bài làm, ảnh này có số thứ tự 0. Chấm TẤT CẢ các câu có trên trang này.)`;
         try {
           const g = parseJSON(await callGemini(PROMPT_GRADE(scale, true, true), c, [imgs[i]], true));
@@ -1045,7 +1056,7 @@ async function run(){
         renderGradeMulti(results, scale);
       });
       if (results.every(r => r._err)) throw new Error(results[0]._err);
-      saveHist({view:'grade', subject:state.subject, q:($('#g-problem').value || 'Bài chấm') + ` (${n} ảnh)`,
+      saveHist({view:'grade', subject:state.subject, q:($('#g-problem').value || window._autoGradeTitle || 'Bài chấm') + ` (${n} ảnh)`,
         g:{ multi: results.map(r => ({...r, _imgs:undefined})), scale }});
     } else if (state.view === 'solve'){
       const md = await callGemini(MODE_PROMPT[state.mode] || PROMPT_SHORT, ctx, state.images);
@@ -1059,7 +1070,7 @@ async function run(){
       const g = parseJSON(raw);
       if (hasImg) g._imgs = state.images.map(x => x.url);
       renderGrade(g);
-      saveHist({view:'grade', subject:state.subject, q:$('#g-problem').value || 'Bài chấm', g:{...g, _imgs:undefined}});
+      saveHist({view:'grade', subject:state.subject, q:$('#g-problem').value || window._autoGradeTitle || 'Bài chấm', g:{...g, _imgs:undefined}});
     }
   } catch(e){
     out.innerHTML = `<div class="err fade"><b>Có lỗi xảy ra:</b> ${e.message.replace(/</g,'&lt;')}
@@ -1675,9 +1686,154 @@ function renderHist(){
 
 function toast(m){ const t = $('#toast'); t.textContent = m; t.classList.add('show'); clearTimeout(t._t); t._t = setTimeout(()=>t.classList.remove('show'), 2200); }
 
-window.addEventListener('load', () => {
-  showEmpty(); renderHist();
-  if (!localStorage.gn_key) setTimeout(openSettings, 600);
+/* ---------- PDF Studio Auto-Grade Bridge ---------- */
+let pendingAutoRun = false;
+const isLocalStudio = location.hostname === 'localhost' || location.hostname === '127.0.0.1';
+const isAutoGradeMode = new URLSearchParams(location.search).get('autograde') === '1';
+
+const syncDiskSettingsPromise = (async () => {
+  if (!isLocalStudio) return;
+  try {
+    const r = await fetch('/api/state');
+    if (!r.ok) return;
+    const st = await r.json();
+    if (st?.settings?.geminiApiKey && !localStorage.gn_key) {
+      localStorage.gn_key = st.settings.geminiApiKey;
+    }
+    if (st?.settings?.geminiModel && MODELS.includes(st.settings.geminiModel) && !localStorage.gn_model) {
+      localStorage.gn_model = st.settings.geminiModel;
+    }
+  } catch {}
+})();
+
+dlg.addEventListener('close', () => {
+  if (dlg.returnValue === 'save') {
+    if (isLocalStudio && localStorage.gn_key) {
+      fetch('/api/settings', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          geminiApiKey: localStorage.gn_key,
+          geminiModel: localStorage.gn_model || DEFAULT_MODEL,
+        }),
+      }).catch(() => {});
+    }
+    if (pendingAutoRun && localStorage.gn_key) {
+      pendingAutoRun = false;
+      setTimeout(() => run(), 80);
+    }
+  }
+});
+
+function prepDataUrl(dataUrl, mime = 'image/png', preSized = false) {
+  if (preSized && mime === 'image/jpeg') {
+    return Promise.resolve({ mime, data: dataUrl.split(',')[1], url: dataUrl });
+  }
+  return new Promise((resolve) => {
+    const raw = { mime, data: dataUrl.split(',')[1], url: dataUrl };
+    const im = new Image();
+    im.onload = () => {
+      const MAX = 1300;
+      const s = Math.min(1, MAX / Math.max(im.naturalWidth, im.naturalHeight));
+      if (s === 1 && mime === 'image/jpeg') return resolve(raw);
+      const cv = document.createElement('canvas');
+      cv.width = Math.max(1, Math.round(im.naturalWidth * s));
+      cv.height = Math.max(1, Math.round(im.naturalHeight * s));
+      const c = cv.getContext('2d');
+      c.fillStyle = '#fff';
+      c.fillRect(0, 0, cv.width, cv.height);
+      c.drawImage(im, 0, 0, cv.width, cv.height);
+      const jpegUrl = cv.toDataURL('image/jpeg', 0.85);
+      resolve({ mime: 'image/jpeg', data: jpegUrl.split(',')[1], url: jpegUrl });
+    };
+    im.onerror = () => resolve(raw);
+    im.src = dataUrl;
+  });
+}
+
+let autoGradeReceived = false;
+async function handleAutoGradePayload(payload) {
+  if (!payload || payload.type !== 'GN_AUTOGRADE' || autoGradeReceived) return;
+  autoGradeReceived = true;
+  setView('grade');
+
+  if (payload.subject) {
+    const sb = document.querySelector(`.subj[data-s="${payload.subject}"]`);
+    if (sb) sb.click();
+  }
+
+  window._autoGradeTitle = payload.title || '';
+  $('#g-problem').value = '';
+  $('#g-work').value = '';
+
+  const rawImgs = Array.isArray(payload.images) ? payload.images : [];
+  if (!rawImgs.length) return;
+
+  showLoading(`Đang chuẩn bị ${rawImgs.length} trang bài làm để chấm…`);
+  const prepped = await Promise.all(
+    rawImgs
+      .filter((item) => item?.dataUrl)
+      .map((item) => prepDataUrl(item.dataUrl, item.mime || 'image/png', !!item.preSized))
+  );
+  state.images = prepped;
+  renderThumbs();
+
+  await syncDiskSettingsPromise;
+  if (!localStorage.gn_key) {
+    pendingAutoRun = true;
+    openSettings();
+    toast('Nhập Gemini API key 1 lần — lưu xong sẽ tự chấm ngay!');
+  } else {
+    run();
+  }
+}
+
+window.addEventListener('message', (ev) => {
+  if (ev.data && ev.data.type === 'GN_AUTOGRADE') {
+    if (ev.source && typeof ev.source.postMessage === 'function') {
+      try { ev.source.postMessage({ type: 'GN_ACK' }, '*'); } catch {}
+    }
+    handleAutoGradePayload(ev.data);
+  }
+});
+
+let gnChannel = null;
+try {
+  gnChannel = new BroadcastChannel('pdf_studio_autograde');
+  gnChannel.onmessage = (ev) => {
+    if (ev.data && ev.data.type === 'GN_AUTOGRADE') {
+      try { gnChannel.postMessage({ type: 'GN_ACK' }); } catch {}
+      handleAutoGradePayload(ev.data);
+    }
+  };
+} catch {}
+
+window.addEventListener('load', async () => {
+  await syncDiskSettingsPromise;
+  renderHist();
+  if (isAutoGradeMode) {
+    setView('grade');
+    if (!autoGradeReceived) {
+      showLoading('Đang nhận bài làm từ PDF Studio để chấm tự động…');
+    }
+    let tries = 0;
+    const timer = setInterval(() => {
+      tries++;
+      if (autoGradeReceived || tries > 80) {
+        clearInterval(timer);
+        return;
+      }
+      try {
+        if (window.opener) window.opener.postMessage({ type: 'GN_READY' }, '*');
+      } catch {}
+      try {
+        if (gnChannel) gnChannel.postMessage({ type: 'GN_READY' });
+      } catch {}
+    }, 250);
+  } else {
+    showEmpty();
+    if (!localStorage.gn_key) setTimeout(openSettings, 600);
+  }
 });
 </script>
 </body>
