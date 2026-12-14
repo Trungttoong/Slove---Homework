@@ -320,6 +320,10 @@ kbd{font-family:"JetBrains Mono",monospace;font-size:11px;border:1px solid var(-
 .step p{margin:2px 0;font-size:14px;color:var(--ink-2)}
 .step .fix{margin-top:7px;padding:8px 10px;border-radius:9px;background:color-mix(in srgb,var(--bad) 7%,var(--paper));border:1px solid color-mix(in srgb,var(--bad) 20%,var(--line));font-size:13.5px;color:var(--ink)}
 .step.partial .fix{background:color-mix(in srgb,var(--warn) 8%,var(--paper));border-color:color-mix(in srgb,var(--warn) 24%,var(--line))}
+.step.clickable{cursor:pointer;transition:transform .15s, background .15s}
+.step.clickable:hover{transform:translateX(3px);background:var(--paper)}
+.step .detail-btn{margin-top:8px;border:1px solid var(--accent-line);background:var(--accent-soft);color:var(--accent);border-radius:9px;padding:5px 11px;font-size:13px;font-weight:600;cursor:pointer;transition:.15s}
+.step .detail-btn:hover{filter:brightness(1.08);transform:translateY(-1px)}
 .g-page{border:1px solid var(--line);border-radius:14px;background:var(--paper);margin-bottom:12px;overflow:hidden}
 .g-page>summary{list-style:none;cursor:pointer;display:flex;align-items:center;gap:10px;padding:11px 14px;background:var(--surface);font-weight:700;font-size:14px;user-select:none}
 .g-page>summary::-webkit-details-marker{display:none}
@@ -639,15 +643,16 @@ const MODE_PROMPT = { short:PROMPT_SHORT, full:PROMPT_FULL, guide:PROMPT_GUIDE }
 const PROMPT_GRADE = (scale, hasImg=false, page=false) => `${BASE}
 Nhiệm vụ: CHẤM BÀI của học sinh theo thang điểm ${scale}, công bằng như giáo viên chấm thi (cho điểm từng bước, đúng hướng vẫn có điểm một phần, sai do tính toán trừ ít hơn sai bản chất).
 Trước tiên tự giải bài để có đáp án đúng, sau đó đối chiếu từng bước bài làm.
+QUY TẮC BẮT BUỘC CHO PHẦN TRẮC NGHIỆM ĐÚNG/SAI (mỗi câu có 4 ý a, b, c, d): mỗi câu tối đa 1 điểm, tính theo SỐ Ý ĐÚNG: đúng 1 ý = 0,1 điểm; đúng 2 ý = 0,25 điểm; đúng 3 ý = 0,5 điểm; đúng cả 4 ý = 1 điểm; không đúng ý nào = 0. TUYỆT ĐỐI KHÔNG chia đều 0,25 điểm/ý (VD đúng 3/4 ý là 0.5/1, KHÔNG phải 0.75/1). Với các câu này, trong "steps" ghi "type": "dung_sai" và "correct_count" = số ý đúng; các câu khác ghi "type": "khac".
 Bài làm có thể gồm NHIỀU câu: phải chấm TẤT CẢ các câu trên trang (câu bỏ trống tính 0 điểm), mỗi câu 1 mục trong "steps" (ghi rõ "Câu N" trong title); "score" là tổng điểm; "correct_answer" liệt kê gọn đáp án TẤT CẢ các câu (VD: Câu 1: C | Câu 2: A...).
 TỐI ƯU TỐC ĐỘ: Với câu học sinh đã làm ĐÚNG ("ok"), chỉ ghi "comment" thật ngắn (≤ 6 từ, VD: "Chọn đúng C"), để trống "fix", và KHÔNG giải lại dài dòng trong "solution". Phần "solution" CHỈ giải chi tiết từng bước cho các câu học sinh làm SAI, THIẾU hoặc BỎ TRỐNG (nếu đúng hết mọi câu thì ghi ngắn 1 câu xác nhận).
 Trả về DUY NHẤT một JSON hợp lệ theo schema:
 {
- "score": number (điểm đạt được${page ? ' của các câu trên trang này' : ''}, làm tròn 0.25),
+ "score": number (điểm đạt được${page ? ' của các câu trên trang này' : ''}, giữ đúng số lẻ như 0,1 không làm tròn),
  "max": ${page ? 'number (tổng điểm tối đa của các câu có trên trang này)' : scale},
  "verdict": "Nhận xét 1 câu ngắn, VD: Làm tốt, sai ở bước cuối",
  "summary": "Nhận xét tổng quan 1-2 câu ngắn gọn (Markdown + LaTeX được)",
- "steps": [ { "title": "Tên bước / Câu N", "status": "ok" | "partial" | "wrong", "points": "VD 1/1", "comment": "Nhận xét ngắn gọn", "fix": "Cách sửa đúng nếu sai, để trống nếu đúng" } ],
+ "steps": [ { "title": "Tên bước / Câu N", "type": "dung_sai" | "khac", "correct_count": số ý đúng 0-4 (chỉ với câu dung_sai), "status": "ok" | "partial" | "wrong", "points": "VD 1/1", "comment": "Nhận xét ngắn gọn", "fix": "Cách sửa đúng nếu sai, để trống nếu đúng" } ],
  "correct_answer": "Đáp án đúng ngắn gọn tất cả các câu",
  "solution": "Lời giải chuẩn dạng Markdown + LaTeX cho các câu làm sai / bỏ trống",
  "tips": "1 lời khuyên ngắn để cải thiện"${hasImg ? `,
@@ -657,7 +662,7 @@ Trả về DUY NHẤT một JSON hợp lệ theo schema:
 Về "annotations": chấm TRỰC TIẾP lên ảnh bài làm như giáo viên cầm bút đỏ. Đánh dấu mỗi bước/dòng quan trọng của bài làm (đúng → "ok", sai → "wrong", đúng một phần → "partial", góp ý thêm → "note"). Với lỗi sai, box_2d phải ôm SÁT đúng chỗ sai (con số, dấu, biểu thức sai), không ôm cả trang. Chỉ đánh dấu trên ảnh có chữ viết bài làm, không đánh dấu lên ảnh đề in sẵn. Khoảng 3–12 annotation.` : ''}
 Trong chuỗi JSON nhớ escape dấu \\ thành \\\\.${page ? `
 LƯU Ý: Ảnh này là MỘT TRANG trong bài làm gồm nhiều trang; điểm cả bài sẽ là TỔNG các trang. Chấm TẤT CẢ các câu có trên trang này.
-"max" = tổng điểm tối đa của các câu xuất hiện trên trang này theo biểu điểm ghi trong đề (nếu đề ghi điểm từng câu thì dùng đúng số đó; nếu không ghi thì mỗi câu 1 điểm, câu nhiều ý chia đều). "score" = tổng điểm học sinh đạt được trên các câu đó (cùng đơn vị với max), KHÔNG quy đổi sang thang ${scale}.
+"max" = tổng điểm tối đa của các câu xuất hiện trên trang này theo biểu điểm ghi trong đề (nếu đề ghi điểm từng câu thì dùng đúng số đó; nếu không ghi thì mỗi câu 1 điểm, câu nhiều ý tự luận chia đều; riêng câu Đúng/Sai luôn theo quy tắc 0,1 / 0,25 / 0,5 / 1 ở trên). "score" = tổng điểm học sinh đạt được trên các câu đó (cùng đơn vị với max), KHÔNG quy đổi sang thang ${scale}.
 Một câu nằm vắt qua hai trang thì chỉ tính điểm ở trang chứa phần đầu câu. Nếu trang chỉ có đề in sẵn, không có bài làm thì score = 0 và max = 0.` : ''}`;
 
 /* ---------- UI wiring ---------- */
@@ -1045,7 +1050,7 @@ async function run(){
       await pool(n, 6, async i => {
         const c = ctx + `\n\n(Đây là trang ${i+1}/${n} của CÙNG MỘT bài làm, ảnh này có số thứ tự 0. Chấm TẤT CẢ các câu có trên trang này.)`;
         try {
-          const g = parseJSON(await callGemini(PROMPT_GRADE(scale, true, true), c, [imgs[i]], true));
+          const g = applyTrueFalseRule(parseJSON(await callGemini(PROMPT_GRADE(scale, true, true), c, [imgs[i]], true)), true);
           g.score = Math.max(0, +g.score || 0);
           g.max = Math.max(g.score, +g.max || 0);
           g.annotations = (Array.isArray(g.annotations) ? g.annotations : []).map(a => ({...a, image:0}));
@@ -1067,7 +1072,7 @@ async function run(){
       const hasImg = state.images.length > 0;
       const gradeCtx = ctx + (state.images.length > 1 ? `\nCác ảnh đính kèm được đánh số từ 0 đến ${state.images.length-1}.` : '');
       const raw = await callGemini(PROMPT_GRADE(scale, hasImg), gradeCtx, state.images, true);
-      const g = parseJSON(raw);
+      const g = applyTrueFalseRule(parseJSON(raw), false);
       if (hasImg) g._imgs = state.images.map(x => x.url);
       renderGrade(g);
       saveHist({view:'grade', subject:state.subject, q:$('#g-problem').value || window._autoGradeTitle || 'Bài chấm', g:{...g, _imgs:undefined}});
@@ -1289,11 +1294,12 @@ function renderStatsPills(steps){
     <span class="g-pill ok">✓ ${c.ok} câu đúng</span>
   </div>`;
 }
-function renderStepItem(s, i, showPage=false){
+function renderStepItem(s, i, showPage=false, k=-1){
   const icon = {ok:'✓', partial:'~', wrong:'✕'};
   const label = {ok:'Đúng', partial:'Đúng 1 phần', wrong:'Sai'};
   const st = s.status === 'ok' ? 'ok' : s.status === 'partial' ? 'partial' : 'wrong';
-  return `<li class="step ${st}">
+  const canOpen = st !== 'ok' && k >= 0;
+  return `<li class="step ${st}${canOpen ? ' clickable' : ''}"${canOpen ? ` data-k="${k}" title="Bấm để mở lời giải chi tiết ở trang mới"` : ''}>
     <span class="dot">${icon[st]||i+1}</span>
     <div style="flex:1;min-width:0">
       <div class="step-head">
@@ -1304,6 +1310,7 @@ function renderStepItem(s, i, showPage=false){
       </div>
       ${s.comment ? `<p>${renderInline(s.comment)}</p>` : ''}
       ${s.fix ? `<div class="fix"><b>Cách sửa:</b> ${renderInline(s.fix)}</div>` : ''}
+      ${canOpen ? `<button type="button" class="detail-btn">📖 Xem lời giải chi tiết →</button>` : ''}
     </div>
   </li>`;
 }
@@ -1329,41 +1336,165 @@ function mountStepsBoard(container, steps, opts={}){
       const badBlock = needFix.length
         ? `<details class="g-group is-bad" open>
             <summary><span>✕ Câu sai / cần sửa (${needFix.length})</span><span class="g-chev">▾</span></summary>
-            <div class="g-body-list"><ul class="steps">${needFix.map((s,i)=>renderStepItem(s,i,showPage)).join('')}</ul></div>
+            <div class="g-body-list"><ul class="steps">${needFix.map((s,i)=>renderStepItem(s,i,showPage,list.indexOf(s))).join('')}</ul></div>
           </details>`
         : `<div class="g-empty-box">Tuyệt vời! Không có câu nào sai 🎉</div>`;
       const okOpen = needFix.length === 0 || okList.length <= 4 ? ' open' : '';
       const okBlock = okList.length
         ? `<details class="g-group is-ok"${okOpen}>
             <summary><span>✓ Câu làm đúng (${okList.length})</span><span class="g-chev">▾</span></summary>
-            <div class="g-body-list"><ul class="steps">${okList.map((s,i)=>renderStepItem(s,i,showPage)).join('')}</ul></div>
+            <div class="g-body-list"><ul class="steps">${okList.map((s,i)=>renderStepItem(s,i,showPage,list.indexOf(s))).join('')}</ul></div>
           </details>`
         : '';
       body = badBlock + okBlock;
     } else if (filter === 'bad'){
       body = needFix.length
-        ? `<ul class="steps">${needFix.map((s,i)=>renderStepItem(s,i,showPage)).join('')}</ul>`
+        ? `<ul class="steps">${needFix.map((s,i)=>renderStepItem(s,i,showPage,list.indexOf(s))).join('')}</ul>`
         : `<div class="g-empty-box">Không có câu sai nào 🎉</div>`;
     } else if (filter === 'ok'){
       body = okList.length
-        ? `<ul class="steps">${okList.map((s,i)=>renderStepItem(s,i,showPage)).join('')}</ul>`
+        ? `<ul class="steps">${okList.map((s,i)=>renderStepItem(s,i,showPage,list.indexOf(s))).join('')}</ul>`
         : `<p style="color:var(--ink-3);font-size:14px">Chưa có câu nào làm đúng hoàn toàn.</p>`;
     } else {
-      body = `<ul class="steps">${list.map((s,i)=>renderStepItem(s,i,showPage)).join('')}</ul>`;
+      body = `<ul class="steps">${list.map((s,i)=>renderStepItem(s,i,showPage,list.indexOf(s))).join('')}</ul>`;
     }
 
     container.innerHTML = bar + body;
     container.querySelectorAll('.g-flt').forEach(btn => {
       btn.onclick = () => { filter = btn.dataset.f; draw(); };
     });
+    container.querySelectorAll('.step[data-k]').forEach(el => {
+      el.onclick = e => {
+        if (e.target.closest('a')) return;
+        const s = list[+el.dataset.k];
+        if (s) openStepDetail(s, STEP_CTX.get(s) || opts.ctx || {});
+      };
+    });
   };
   draw();
 }
+/* ---------- lời giải chi tiết từng câu sai (mở trang mới) ---------- */
+const STEP_CTX = new WeakMap();
+const DETAIL_CACHE = new Map();
+const PROMPT_DETAIL = `${BASE}
+NHIỆM VỤ RIÊNG (ưu tiên hơn mọi quy tắc trên): CHỈ giải chi tiết DUY NHẤT câu được chỉ định, bỏ qua các câu khác trong ảnh. Học sinh đã làm sai/thiếu câu này và cần hiểu thật kĩ.
+Dùng đúng cấu trúc:
+## Đề bài
+Chép lại nguyên văn đề của câu này (đọc từ ảnh nếu có; câu trắc nghiệm chép cả các phương án / các ý a, b, c, d).
+## Học sinh sai ở đâu
+Chỉ rõ học sinh đã làm/chọn gì và sai ở chỗ nào, vì sao sai.
+## Phân tích
+Dạng bài, kiến thức / công thức cần dùng.
+## Lời giải chi tiết
+Từng bước **Bước 1:**, **Bước 2:**,... không nhảy bước. Với câu Đúng/Sai: xét LẦN LƯỢT từng ý a), b), c), d), kết luận Đúng hay Sai và giải thích vì sao.
+## Đáp án
+> Kết quả cuối cùng (in đậm).
+## Ghi nhớ
+2–3 ý để lần sau không sai lại.`;
+
+function dataUrlToImg(url){
+  const m = /^data:([^;]+);base64,(.*)$/.exec(url || '');
+  return m ? { mime: m[1], data: m[2] } : null;
+}
+function detailPageHTML(o){
+  const s = o.step;
+  const st = s.status === 'partial' ? 'partial' : 'wrong';
+  const css = [...document.querySelectorAll('style')].map(x => x.outerHTML).join('\n');
+  const body = o.err
+    ? `<div class="err"><b>Có lỗi:</b> ${esc(o.err)}</div>`
+    : o.html
+      ? `<article class="md fade">${o.html}</article>`
+      : `<div class="loading"><div style="color:var(--ink-2);font-weight:600;margin-bottom:6px">Đang soạn lời giải chi tiết…</div>${[90,70,82,55,76,40,64].map(w=>`<div class="sk" style="width:${w}%"></div>`).join('')}</div>`;
+  return `<!DOCTYPE html><html lang="vi" data-theme="${document.documentElement.dataset.theme || 'light'}"><head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Lời giải chi tiết — ${esc(o.title)}</title>
+<link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&family=Lora:wght@500;600;700&family=JetBrains+Mono:wght@400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
+${css}
+<style>:root{--sub:${getComputedStyle(document.documentElement).getPropertyValue('--sub') || 'var(--math)'}}body{padding:0!important}.dwrap{max-width:860px;margin:0 auto;padding:24px 20px 60px}.dtop{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:14px}.dtop h1{font-family:Lora,serif;font-size:24px;margin:0;margin-right:auto}@media print{.dtop button{display:none}}</style>
+</head><body><div class="dwrap">
+<div class="dtop"><h1>📖 ${esc(o.title)}</h1>
+<button class="mini" onclick="print()">In / Lưu PDF</button><button class="mini" onclick="close()">Đóng</button></div>
+<ul class="steps" style="margin-bottom:16px"><li class="step ${st}"><span class="dot">${st === 'partial' ? '~' : '✕'}</span><div style="flex:1;min-width:0">
+<div class="step-head"><span class="step-title">${renderInline(s.title)}</span>${s._page ? `<span class="step-tag pg">Trang ${s._page}</span>` : ''}<span class="step-tag ${st}">${st === 'partial' ? 'Đúng 1 phần' : 'Sai'}</span>${s.points ? `<span class="pts">${esc(s.points)}</span>` : ''}</div>
+${s.comment ? `<p>${renderInline(s.comment)}</p>` : ''}${s.fix ? `<div class="fix"><b>Cách sửa:</b> ${renderInline(s.fix)}</div>` : ''}
+</div></li></ul>
+<section class="card out" style="min-height:0">${body}</section>
+</div></body></html>`;
+}
+function writeDetail(w, o){
+  if (!w || w.closed) return;
+  w.document.open(); w.document.write(detailPageHTML(o)); w.document.close();
+  if (o.html) try { decorate(w.document.body); } catch {}
+}
+async function openStepDetail(s, ctx={}){
+  const w = window.open('', '_blank');
+  if (!w) return toast('Trình duyệt đang chặn cửa sổ mới — hãy cho phép popup rồi bấm lại');
+  const title = String(s.title || 'Câu sai').replace(/<[^>]+>/g, '').replace(/\$/g, '').trim();
+  const o = { step: s, title };
+  writeDetail(w, o);
+  const g = ctx.g || {};
+  const key = [title, s._page || '', s.comment || '', g.correct_answer || ''].join('|');
+  try {
+    let md = DETAIL_CACHE.get(key);
+    if (!md){
+      const imgs = (ctx.imgs || []).map(dataUrlToImg).filter(Boolean);
+      const lvl = $('#grade-level').value;
+      const prob = $('#g-problem').value.trim();
+      const text = `Môn: ${SUBJ[state.subject].name}${lvl ? ', ' + lvl : ''}.
+${prob ? `Đề bài (toàn bài):\n${prob}\n` : ''}
+CÂU CẦN GIẢI CHI TIẾT: ${s.title}${s._page ? ` (nằm ở trang ${s._page})` : ''}
+Nhận xét khi chấm: ${s.comment || '(không có)'}
+Điểm học sinh đạt: ${s.points || '?'}
+${s.fix ? `Gợi ý sửa: ${s.fix}\n` : ''}${g.correct_answer ? `Đáp án tham khảo cả bài: ${g.correct_answer}\n` : ''}${imgs.length ? 'Ảnh đính kèm là trang bài làm chứa câu này.' : 'Không có ảnh, hãy dựa vào thông tin trên và đề bài.'}`;
+      md = await callGemini(PROMPT_DETAIL, text, imgs);
+      DETAIL_CACHE.set(key, md);
+    }
+    writeDetail(w, { ...o, html: renderMD(md) });
+  } catch(e){
+    writeDetail(w, { ...o, err: e.message });
+  }
+}
+
+/* ---------- quy tắc điểm câu Đúng/Sai: 1 ý 0,1 · 2 ý 0,25 · 3 ý 0,5 · 4 ý 1 ---------- */
+const DS_PTS = [0, 0.1, 0.25, 0.5, 1];
+const r2 = x => Math.round(x * 100) / 100;
+function applyTrueFalseRule(g, pageMode){
+  if (!g || !Array.isArray(g.steps)) return g;
+  let dE = 0, dP = 0;
+  for (const s of g.steps){
+    const type = String(s.type || '').toLowerCase();
+    const txt = `${s.comment || ''} ${s.title || ''}`;
+    const isDS = /dung_sai|đúng\s*[\/-]?\s*sai|true/.test(type) ||
+      (!type && (/đúng\s*\d\s*\/\s*4\s*ý/i.test(txt) ||
+        (/đúng\s*[0-4]\s*ý/i.test(txt) && /\/\s*1\s*$/.test(String(s.points || '')))));
+    if (!isDS) continue;
+    let k = Number(s.correct_count);
+    if (!Number.isFinite(k) || s.correct_count === '' || s.correct_count == null){
+      const m = txt.match(/đúng\s*(\d)\s*(?:\/\s*4\s*)?ý/i) || txt.match(/đúng\s*(cả|hết)\s*4/i);
+      if (!m) continue;
+      k = /cả|hết/i.test(m[1]) ? 4 : +m[1];
+    }
+    k = Math.max(0, Math.min(4, Math.round(k)));
+    const [oe, op] = String(s.points || '').replace(/,/g, '.').split('/').map(parseFloat);
+    const pts = DS_PTS[k];
+    dE += pts - (Number.isFinite(oe) ? oe : 0);
+    dP += 1 - (Number.isFinite(op) ? op : 1);
+    s.points = `${pts}/1`;
+    s.correct_count = k;
+    s.status = k === 4 ? 'ok' : k === 0 ? 'wrong' : 'partial';
+  }
+  g.score = r2(Math.max(0, (+g.score || 0) + dE));
+  if (pageMode) g.max = r2(Math.max(g.score, (+g.max || 0) + dP));
+  else if (+g.max) g.score = Math.min(g.score, +g.max);
+  return g;
+}
+
 function totalOf(results, scale){
   const ok = results.filter(r => r && !r._err && r.score != null);
   const E = ok.reduce((s, r) => s + (+r.score || 0), 0);
   const P = ok.reduce((s, r) => s + (+r.max || 0), 0);
-  const score = P > 0 ? Math.round(Math.min(1, E / P) * scale * 4) / 4 : 0;
+  const score = P > 0 ? Math.round(Math.min(1, E / P) * scale * 100) / 100 : 0;
   return { E, P, score, okCount: ok.length };
 }
 function renderGradeMulti(results, scale=10){
@@ -1375,7 +1506,7 @@ function renderGradeMulti(results, scale=10){
   const verdict = !finished ? `Đang chấm… (${done.length}/${n} trang)` :
     pct >= 80 ? 'Làm tốt!' : pct >= 65 ? 'Khá, còn vài lỗi cần sửa' : pct >= 50 ? 'Đạt, cần cẩn thận hơn' : 'Chưa đạt, cần ôn lại';
   const stamp = { score: T.score, max: scale, verdict: finished ? verdict : '' };
-  const allSteps = results.flatMap((r, i) => r && !r._err && Array.isArray(r.steps) ? r.steps.map(s => ({...s, _page: i+1})) : []);
+  const allSteps = results.flatMap((r, i) => r && !r._err && Array.isArray(r.steps) ? r.steps.map(s => { const c = {...s, _page: i+1}; STEP_CTX.set(c, { imgs: r._imgs || [], g: r }); return c; }) : []);
   const sk = `<div class="loading"><div style="color:var(--ink-2);font-weight:600">Đang chấm…</div>${[90,70,82,55].map(w=>`<div class="sk" style="width:${w}%"></div>`).join('')}</div>`;
   out.innerHTML = head(`<span class="chip">Chấm bài ${n} trang</span><span class="chip">${done.length}/${n} xong</span>`) + `
     <div class="fade">
@@ -1495,7 +1626,7 @@ function renderGrade(g, root=out, withHead=true, opts={}){
       ${markedIdxs.length ? `<div data-gpanel="photos" class="md" hidden>${markedSection}</div>` : ''}
     </div>`;
 
-  mountStepsBoard(root.querySelector('.g-steps-host'), steps);
+  mountStepsBoard(root.querySelector('.g-steps-host'), steps, { ctx: { imgs, g } });
 
   root.querySelectorAll(':scope > .fade > .g-tabs > [data-gtab]').forEach(btn => {
     btn.onclick = () => {
